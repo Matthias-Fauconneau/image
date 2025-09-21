@@ -97,38 +97,37 @@ impl<T, D:DerefMut<Target=[T]>> Image<D> {
 	}*/
 }
 
-#[cfg(feature="slice_take")] impl<'t, T> Image<&'t [T]> {
-	#[track_caller] pub fn take<'s>(&'s mut self, mid: u32) -> Image<&'t [T]> {
+impl<'t, T> Image<&'t [T]> {
+	#[track_caller] pub fn split_off<'s>(&'s mut self, mid: u32) -> Image<&'t [T]> {
 		assert!(mid <= self.size.y);
 		self.size.y -= mid;
-		Image{size: xy{x: self.size.x, y: mid}, stride: self.stride, data: self.data.take(..((mid-1)*self.stride + if self.size.y == 0 { self.size.x } else { self.stride }) as usize).unwrap()}
+		Image{size: xy{x: self.size.x, y: mid}, stride: self.stride, data: self.data.split_off(..((mid-1)*self.stride + if self.size.y == 0 { self.size.x } else { self.stride }) as usize).unwrap()}
 	}
 }
 
-#[cfg(feature="slice_take")] impl<'t, T> Image<&'t mut [T]> {
-	pub fn take_mut<'s>(&'s mut self, mid: u32) -> Image<&'t mut[T]> {
+impl<'t, T> Image<&'t mut [T]> {
+	pub fn split_off_mut<'s>(&'s mut self, mid: u32) -> Image<&'t mut[T]> {
 		assert!(mid <= self.size.y);
 		self.size.y -= mid;
-		Image{size: xy{x: self.size.x, y: mid}, stride: self.stride, data: self.data.take_mut(..(mid*self.stride) as usize).unwrap()}
+		Image{size: xy{x: self.size.x, y: mid}, stride: self.stride, data: self.data.split_off_mut(..(mid*self.stride) as usize).unwrap()}
 	}
 }
 
-#[cfg(feature="slice_take")] impl<'t, T> Iterator for Image<&'t [T]> { // Row iterator
+impl<'t, T> Iterator for Image<&'t [T]> { // Row iterator
 	type Item = &'t [T];
 	#[track_caller] fn next(&mut self) -> Option<Self::Item> {
-		if self.size.y > 0 { Some(&self.take(1).data[..self.size.x as usize]) }
+		if self.size.y > 0 { Some(&self.split_off(1).data[..self.size.x as usize]) }
 		else { None }
 	}
 }
 
-#[cfg(feature="slice_take")] impl<'t, T> Iterator for Image<&'t mut [T]> { // Row iterator
+impl<'t, T> Iterator for Image<&'t mut [T]> { // Row iterator
 	type Item = &'t mut[T];
 	fn next(&mut self) -> Option<Self::Item> {
-		if self.size.y > 0 { Some(&mut self.take_mut(1).data[..self.size.x as usize]) }
+		if self.size.y > 0 { Some(&mut self.split_off_mut(1).data[..self.size.x as usize]) }
 		else { None }
 	}
 }
-
 
 pub fn fill<T:Copy+Send>(target: &mut Image<&mut [T]>, value: T) { target.set(|_| value) }
 
@@ -360,7 +359,9 @@ pub fn load_u8(path: impl AsRef<std::path::Path>) -> Image<Box<[u8]>> {
 
 #[cfg(feature="io")]
 pub fn load_rgb8(path: impl AsRef<std::path::Path>) -> Image<Box<[rgb8]>> {
-	let image = image::open(path).unwrap().into_rgb8();
+	let mut reader = image::ImageReader::open(path).unwrap();
+	reader.no_limits();
+	let image = reader.decode().unwrap().into_rgb8();
 	assert_eq!(image.sample_layout(), image::flat::SampleLayout{channels: 3, channel_stride: 1, width: image.width(), width_stride: 3, height: image.height(), height_stride: 3*image.width() as usize});
 	Image::new(xy{x: image.width(), y: image.height()}, bytemuck::cast_slice_box(image.into_raw().into_boxed_slice()))
 }
