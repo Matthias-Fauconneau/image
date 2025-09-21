@@ -186,6 +186,7 @@ pub type rgbf = rgb<f32>;
 pub type rgbaf = rgba<f32>;
 
 impl From<rgb<u8>> for rgba<u8> { fn from(rgb{r,g,b}: rgb<u8>) -> Self { rgba{r,g,b,a:0xFF} } }
+impl From<rgba<u8>> for rgb<u8> { fn from(rgba{r,g,b,a:_}: rgba<u8>) -> Self { rgb{r,g,b} } }
 
 pub type bgr8 = bgr<u8>;
 pub type rgb8 = rgb<u8>;
