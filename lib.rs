@@ -211,16 +211,16 @@ impl From<bgrf> for u32 { fn from(bgr: bgrf) -> Self { u32::from(bgr8_from(bgr))
 pub fn sRGB8_from_linear(linear : &Image<&[f32]>) -> Image<Box<[u8]>> { let oetf = &sRGB8_OETF12; Image::from_iter(linear.size, linear.data.iter().map(|&v| oetf8_12(oetf, v))) }
 
 pub const sRGB8_EOTF : LazyLock<[f32; 256]> = LazyLock::new(|| array::from_fn(|i| { let x = i as f64 / 255.; (if x > 0.04045 { ((x+0.055)/1.055).powf(2.4) } else { x / 12.92 }) as f32}));
-pub fn eotf8(eotf: &[f32; 256], bgr: bgr8) -> bgrf { bgr.map(|c:u8| eotf[c as usize]) }
+pub fn eotf8_bgr(eotf: &[f32; 256], bgr: bgr8) -> bgrf { bgr.map(|c:u8| eotf[c as usize]) }
 pub fn eotf8_rgb(eotf: &[f32; 256], bgr: rgb8) -> rgbf { bgr.map(|c:u8| eotf[c as usize]) }
 //impl From<u32> for bgrf { fn from(bgr: u32) -> Self { eotf8(sRGB8_EOTF, bgr) } } // FIXME: LazyLock::deref(sRGB8_EOTF) is too slow for image conversion
 pub fn eotf(u8: &Image<impl AsRef<[rgb8]>>) -> Image<Box<[rgbf]>> { let eotf = &sRGB8_EOTF; Image::from_iter(u8.size, u8.data.as_ref().iter().map(|&v| eotf8_rgb(eotf, v))) }
 
 //use num::Lerp; pub fn lerp(t: f32, a: u32, b: bgrf) -> u32 { u32::/*sRGB*/from(t.lerp(bgrf::/*sRGB⁻¹*/from(a), b)) }
-pub fn lerp(eotf: &[f32; 256], oetf: &[u8; 0x1000], t: f32, a: bgr8, b: bgrf) -> u32 { oetf8_12_bgr(oetf, num::lerp(t, eotf8(eotf, a), b)).into() }
-pub fn blend(mask : &Image<&[f32]>, target: &mut Image<&mut [u32]>, color: bgrf) {
+pub fn lerp(eotf: &[f32; 256], oetf: &[u8; 0x1000], t: f32, a: rgb8, b: rgbf) -> rgb<u8> { oetf8_12_rgb(oetf, num::lerp(t, eotf8_rgb(eotf, a), b)) }
+pub fn blend(mask : &Image<&[f32]>, target: &mut Image<&mut [rgba8]>, color: rgbf) {
 	let (eotf, oetf) = (&sRGB8_EOTF, &sRGB8_OETF12);
-	target.mut_zip_map(mask, |target, &t| lerp(eotf, oetf, t, bgr8::from(target), color));
+	target.mut_zip_map(mask, |target, &t| lerp(eotf, oetf, t, rgb8::from(target), color).into());
 }
 
 //pub fn nearest<T:Copy>(size: size, source: &Image<impl Deref<Target=[T]>>) -> Image<Box<[T]>> { Image::from_xy(size, |xy{x,y}| source[xy{x,y}*source.size/size]) }
@@ -242,9 +242,22 @@ pub fn downsample8<const FACTOR: u32>(ref source: Image<impl Deref<Target=[u8]>>
 	)
 }
 
-pub fn bilinear_sample<T:Copy+num::Lerp, D:Deref<Target=[T]>>(image: &Image<D>, s: vector::vec2) -> T {
+#[track_caller] pub fn bilinear_sample<T:Copy+num::Lerp, D:Deref<Target=[T]>>(image: &Image<D>, s: vector::vec2) -> T {
 	let i = uint2::from(s);
 	let [n00, n10, n01, n11] = [xy{x: 0, y: 0},xy{x: 1, y: 0},xy{x: 0, y: 1},xy{x: 1, y:1}].map(|d| *image.get(i+d).unwrap_or_else(|| panic!("{s}")));
+	let f = s-s.map(f32::floor);
+	use num::lerp;
+	lerp(f.y, lerp(f.x, n00, n10), lerp(f.x, n01, n11))
+}
+
+#[track_caller] pub fn bilinear_sample_wrap_x_clamp_y<T:Copy+num::Lerp, D:Deref<Target=[T]>>(image: &Image<D>, s: vector::vec2) -> T {
+	let i = uint2::from(s);
+	let [n00, n10, n01, n11] = [xy{x: 0, y: 0},xy{x: 1, y: 0},xy{x: 0, y: 1},xy{x: 1, y:1}].map(|d| {
+		let xy{x,y} = i+d;
+		let x = if x >= image.size.x { x - image.size.x } else { x };
+		let y = if y > image.size.y-1 { image.size.y-1 } else { y };
+		*image.get(xy{x,y}).unwrap_or_else(|| panic!("{} {s} {x} {y}", image.size))
+	});
 	let f = s-s.map(f32::floor);
 	use num::lerp;
 	lerp(f.y, lerp(f.x, n00, n10), lerp(f.x, n01, n11))
