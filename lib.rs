@@ -380,6 +380,15 @@ pub fn load_rgb8(path: impl AsRef<std::path::Path>) -> Image<Box<[rgb8]>> {
 	Image::new(xy{x: image.width(), y: image.height()}, bytemuck::cast_slice_box(image.into_raw().into_boxed_slice()))
 }
 
+#[cfg(feature="io")]
+pub fn load_rgba8(path: impl AsRef<std::path::Path>) -> Image<Box<[rgba8]>> {
+	let mut reader = image::ImageReader::open(path).unwrap();
+	reader.no_limits();
+	let image = reader.decode().unwrap().into_rgba8();
+	assert_eq!(image.sample_layout(), image::flat::SampleLayout{channels: 4, channel_stride: 1, width: image.width(), width_stride: 4, height: image.height(), height_stride: 4*image.width() as usize});
+	Image::new(xy{x: image.width(), y: image.height()}, bytemuck::cast_slice_box(image.into_raw().into_boxed_slice()))
+}
+
 #[cfg(feature="io")] pub type Result<T=(),E=image::ImageError> = core::result::Result<T, E>;
 #[cfg(feature="io")]
 pub fn save_u8(path: impl AsRef<std::path::Path>, Image{size, data, stride}: &Image<impl Deref<Target=[u8]>>) -> Result {
